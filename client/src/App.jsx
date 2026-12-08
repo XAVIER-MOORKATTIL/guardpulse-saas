@@ -4,6 +4,7 @@ import {
   ArrowUpRight,
   CircleHelp,
   Command,
+  Globe,
   LoaderCircle,
   Shield,
   ShieldAlert,
@@ -21,11 +22,13 @@ import './App.css'
 const TenantDashboard = lazy(() => import('./components/TenantDashboard'))
 const RuleAuditorTab = lazy(() => import('./components/RuleAuditorTab'))
 const StorefrontSimulator = lazy(() => import('./components/StorefrontSimulator'))
+const HyperscaleFleetTab = lazy(() => import('./components/HyperscaleFleetTab'))
 
 const tabs = [
   { id: 'tenants', label: '1. Tenant Embed & Telemetry', icon: Activity },
   { id: 'rules', label: '2. Regex Auditor & Rules', icon: Shield },
   { id: 'storefront', label: '3. Live Customer Storefront Demo', icon: Store },
+  { id: 'hyperscale', label: '4. Hyperscale Fleet (5M Sites)', icon: Globe },
 ]
 
 function App() {
@@ -143,6 +146,7 @@ function App() {
             {activeTab === 'tenants' && <TenantDashboard />}
             {activeTab === 'rules' && <RuleAuditorTab />}
             {activeTab === 'storefront' && <StorefrontSimulator />}
+            {activeTab === 'hyperscale' && <HyperscaleFleetTab />}
           </Suspense>
         </section>
 

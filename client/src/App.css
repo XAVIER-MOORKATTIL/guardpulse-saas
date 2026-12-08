@@ -1662,6 +1662,82 @@ button:disabled {
   background: #1a2c3c;
 }
 
+.rollout-badge {
+  display: inline-block;
+  padding: 5px 6px;
+  border: 1px solid #2c5946;
+  border-radius: 4px;
+  color: #86d4a9;
+  background: rgba(37, 104, 70, 0.11);
+  font: 700 7px ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.rollout-badge.rollout-canary {
+  border-color: #665234;
+  color: #e6bf78;
+  background: rgba(115, 82, 33, 0.14);
+}
+
+.rollback-reason {
+  display: flex;
+  max-width: 230px;
+  align-items: flex-start;
+  gap: 5px;
+  margin: 6px 0 0 13px;
+  padding: 5px 6px;
+  border: 1px solid #673c40;
+  border-radius: 4px;
+  color: #ff9a94;
+  background: rgba(116, 41, 47, 0.15);
+  font-size: 8px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.rollback-reason svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.rollout-actions {
+  display: grid;
+  gap: 4px;
+}
+
+.rollout-actions button {
+  display: inline-flex;
+  min-height: 25px;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 6px;
+  border: 1px solid #55462e;
+  border-radius: 4px;
+  color: #e8c37d;
+  background: rgba(103, 76, 35, 0.14);
+  cursor: pointer;
+  font-size: 7px;
+  white-space: nowrap;
+}
+
+.rollout-actions .global-deploy-button {
+  border-color: #315a82;
+  color: #a4d0ff;
+  background: rgba(45, 106, 164, 0.14);
+}
+
+.rollout-actions button:hover:not(:disabled) {
+  border-color: #947442;
+  background: rgba(103, 76, 35, 0.25);
+}
+
+.rollout-actions .global-deploy-button:hover:not(:disabled) {
+  border-color: #4a789f;
+  background: rgba(45, 106, 164, 0.26);
+}
+
 .table-message {
   height: 70px !important;
   color: #7c8c9c !important;

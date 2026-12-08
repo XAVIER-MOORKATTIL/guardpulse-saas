@@ -60,8 +60,13 @@ const writeDecisionLog = (values) => GatekeeperLog.create(values)
 
 const getGatekeeperScript = async (req, res) => {
   const { siteKey } = req.query
+  const clientTimeoutMs =
+    req.query.clientTimeoutMs === undefined ? 0 : Number(req.query.clientTimeoutMs)
   if (typeof siteKey !== 'string' || siteKey.length === 0) {
     return res.status(400).json({ error: 'A siteKey query parameter is required.' })
+  }
+  if (!Number.isFinite(clientTimeoutMs) || clientTimeoutMs < 0) {
+    return res.status(400).json({ error: 'clientTimeoutMs must be a non-negative number.' })
   }
 
   const tenant = await Tenant.findOne({ siteKey }).lean()
@@ -73,10 +78,17 @@ const getGatekeeperScript = async (req, res) => {
     siteKey: tenant.siteKey,
     failMode: tenant.failMode,
     cookieBannerEnabled: tenant.cookieBannerEnabled,
+    clientTimeoutMs,
     verifyUrl: `${process.env.PUBLIC_API_URL || `${req.protocol}://${req.get('host')}`}/api/gatekeeper/verify`,
   }
 
-  const script = `(function(c){var s=document.createElement('style');s.textContent='html{visibility:hidden!important}';(document.head||document.documentElement).appendChild(s);function block(m){s.textContent='html{visibility:visible!important}body{display:none!important}';var e=document.createElement('div');e.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#fff;color:#222;font:16px sans-serif';e.textContent=m;document.documentElement.appendChild(e)}try{var x=new XMLHttpRequest();x.open('POST',c.verifyUrl,false);x.setRequestHeader('Content-Type','application/json');x.send(JSON.stringify({siteKey:c.siteKey,url:location.href,cookie:document.cookie,userAgent:navigator.userAgent}));if(x.status===200){window.GuardPulse={siteKey:c.siteKey,cookieBannerEnabled:c.cookieBannerEnabled,decision:JSON.parse(x.responseText).decision};s.remove()}else if(x.status===403){block('This request was blocked by GuardPulse.')}else if(c.failMode==='FAIL_OPEN'){s.remove()}else{block('GuardPulse could not verify this request.')}}catch(e){if(c.failMode==='FAIL_OPEN'){s.remove()}else{block('GuardPulse could not verify this request.')}}})(${JSON.stringify(config)});`
+  const requestBody =
+    'JSON.stringify({siteKey:c.siteKey,url:location.href,cookie:document.cookie,userAgent:navigator.userAgent})'
+  const verification =
+    clientTimeoutMs > 0
+      ? `var controller=new AbortController();var timer=setTimeout(function(){controller.abort()},c.clientTimeoutMs);fetch(c.verifyUrl,{method:'POST',headers:{'Content-Type':'application/json'},body:${requestBody},signal:controller.signal}).then(function(r){clearTimeout(timer);if(r.status===200){return r.json().then(function(d){window.GuardPulse={siteKey:c.siteKey,cookieBannerEnabled:c.cookieBannerEnabled,decision:d.decision};s.remove()})}if(r.status===403){block('This request was blocked by GuardPulse.')}else if(c.failMode==='FAIL_OPEN'){s.remove()}else{block('GuardPulse could not verify this request.')}}).catch(function(e){clearTimeout(timer);if(e.name==='AbortError'||c.failMode==='FAIL_OPEN'){s.remove()}else{block('GuardPulse could not verify this request.')}});`
+      : `try{var x=new XMLHttpRequest();x.open('POST',c.verifyUrl,false);x.setRequestHeader('Content-Type','application/json');x.send(${requestBody});if(x.status===200){window.GuardPulse={siteKey:c.siteKey,cookieBannerEnabled:c.cookieBannerEnabled,decision:JSON.parse(x.responseText).decision};s.remove()}else if(x.status===403){block('This request was blocked by GuardPulse.')}else if(c.failMode==='FAIL_OPEN'){s.remove()}else{block('GuardPulse could not verify this request.')}}catch(e){if(c.failMode==='FAIL_OPEN'){s.remove()}else{block('GuardPulse could not verify this request.')}}`
+  const script = `(function(c){var s=document.createElement('style');s.textContent='html{visibility:hidden!important}';(document.head||document.documentElement).appendChild(s);function block(m){s.textContent='html{visibility:visible!important}body{display:none!important}';var e=document.createElement('div');e.style.cssText='position:fixed;inset:0;z-index:2147483647;display:grid;place-items:center;background:#fff;color:#222;font:16px sans-serif';e.textContent=m;document.documentElement.appendChild(e)}${verification}})(${JSON.stringify(config)});`
 
   return res.type('application/javascript').send(script)
 }
@@ -108,12 +120,39 @@ const verifyRequest = async (req, res) => {
   const payload = req.body[rule.targetField || 'url']
   const inspectedPayload =
     rule.targetField === 'cookie' ? '[redacted cookie payload]' : payload.slice(0, 500)
+  const rolloutPercent = typeof rule.rolloutPercent === 'number' ? rule.rolloutPercent : 100
+  if (rolloutPercent < 100 && Math.random() * 100 >= rolloutPercent) {
+    await writeDecisionLog({
+      siteKey,
+      ruleName: rule.name,
+      inspectedPayload,
+      latencyMs: 1,
+      peakCpuPercent: 5,
+      decision: 'CANARY_BYPASS',
+    })
+    return res.status(200).json({ decision: 'CANARY_BYPASS' })
+  }
+
   const timeoutMs = tenant.failMode === 'FAIL_CLOSED' ? 2500 : 500
   const startedAt = process.hrtime.bigint()
   const result = await runRegexWorker(rule.pattern, payload, timeoutMs)
   const elapsedMs = Number(process.hrtime.bigint() - startedAt) / 1e6
 
   if (result.timedOut) {
+    if (rolloutPercent < 100 && rule.autoRollbackOnSpike !== false) {
+      await FirewallRule.findByIdAndUpdate(
+        rule._id,
+        {
+          $set: {
+            rolloutPercent: 0,
+            rollbackTriggered: true,
+            rollbackReason: 'Auto-halted canary ring after ReDoS worker timeout',
+          },
+        },
+        { runValidators: true },
+      )
+    }
+
     const decision =
       tenant.failMode === 'FAIL_CLOSED' ? 'TIMEOUT_504' : 'FAIL_OPEN_BYPASS'
     await writeDecisionLog({
@@ -253,6 +292,42 @@ const activateRule = async (req, res) => {
   return res.json(rule)
 }
 
+const updateRuleCanary = async (req, res) => {
+  const { rolloutPercent, autoRollbackOnSpike } = req.body || {}
+  if (
+    typeof rolloutPercent !== 'number' ||
+    !Number.isFinite(rolloutPercent) ||
+    rolloutPercent < 0 ||
+    rolloutPercent > 100
+  ) {
+    return res.status(400).json({ error: 'rolloutPercent must be a number from 0 to 100.' })
+  }
+  if (autoRollbackOnSpike !== undefined && typeof autoRollbackOnSpike !== 'boolean') {
+    return res.status(400).json({ error: 'autoRollbackOnSpike must be a boolean.' })
+  }
+  if (!mongoose.isValidObjectId(req.params.id)) {
+    return res.status(400).json({ error: 'Invalid rule id.' })
+  }
+
+  const updates = {
+    rolloutPercent,
+    rollbackTriggered: false,
+    rollbackReason: '',
+  }
+  if (autoRollbackOnSpike !== undefined) {
+    updates.autoRollbackOnSpike = autoRollbackOnSpike
+  }
+  const rule = await FirewallRule.findByIdAndUpdate(
+    req.params.id,
+    { $set: updates },
+    { new: true, runValidators: true },
+  )
+  if (!rule) {
+    return res.status(404).json({ error: 'Firewall rule not found.' })
+  }
+  return res.json(rule)
+}
+
 const auditRegexRoute = (req, res) => {
   const { pattern } = req.body || {}
   if (typeof pattern !== 'string' || pattern.length > 2000) {
@@ -303,6 +378,7 @@ module.exports = {
   getRules,
   createRule,
   activateRule,
+  updateRuleCanary,
   auditRegexRoute,
   getTelemetry,
 }

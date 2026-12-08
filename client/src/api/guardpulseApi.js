@@ -44,6 +44,10 @@ export const createRule = (rule) => request('/rules', {
 export const activateRule = (id) => request(`/rules/${encodeURIComponent(id)}/activate`, {
   method: 'PATCH',
 })
+export const updateRuleCanary = (id, payload) => request(`/rules/${encodeURIComponent(id)}/canary`, {
+  method: 'PATCH',
+  body: jsonBody(payload),
+})
 export const triggerKillSwitch = () => request('/gatekeeper/kill-switch', {
   method: 'POST',
 })

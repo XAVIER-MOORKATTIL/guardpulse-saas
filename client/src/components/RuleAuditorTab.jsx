@@ -20,6 +20,7 @@ import {
   auditRegex,
   createRule,
   getRules,
+  updateRuleCanary,
 } from '../api/guardpulseApi'
 
 const STARTER_PATTERN = '.*(?:.*=.*)'
@@ -44,6 +45,7 @@ function RuleAuditorTab() {
   const [scanning, setScanning] = useState(false)
   const [deploying, setDeploying] = useState(false)
   const [activating, setActivating] = useState('')
+  const [rolloutUpdating, setRolloutUpdating] = useState('')
   const [error, setError] = useState('')
   const [rulesError, setRulesError] = useState('')
   const [success, setSuccess] = useState('')
@@ -127,6 +129,32 @@ function RuleAuditorTab() {
       setError(requestError.message)
     } finally {
       setActivating('')
+    }
+  }
+
+  const deployWithRollout = async (rule, rolloutPercent) => {
+    const operationId = `${rule._id}-${rolloutPercent}`
+    setRolloutUpdating(operationId)
+    setError('')
+    setSuccess('')
+    try {
+      const updatedRule = await updateRuleCanary(rule._id, {
+        rolloutPercent,
+        autoRollbackOnSpike: rolloutPercent === 1,
+      })
+      if (rule.isActive) {
+        setRules((current) => current.map((item) => (
+          item._id === rule._id ? { ...item, ...updatedRule } : item
+        )))
+      } else {
+        await activateRule(rule._id)
+      }
+      await loadRules()
+      setSuccess(`${rule.name} deployed at ${rolloutPercent}%${rolloutPercent === 1 ? ' with canary auto-rollback' : ' global rollout'}.`)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setRolloutUpdating('')
     }
   }
 
@@ -283,25 +311,58 @@ function RuleAuditorTab() {
         <div className="table-scroll">
           <table className="rules-table">
             <thead>
-              <tr><th>RULE NAME</th><th>PATTERN</th><th>TARGET</th><th>COMPLEXITY</th><th>STATUS</th><th /></tr>
+              <tr><th>RULE NAME</th><th>PATTERN</th><th>TARGET</th><th>COMPLEXITY</th><th>STATUS</th><th>ROLLOUT</th><th>DEPLOY</th><th /></tr>
             </thead>
             <tbody>
               {loadingRules && rules.length === 0 && (
-                <tr><td colSpan="6" className="table-message"><LoaderCircle size={16} className="spin" /> Loading FirewallRule documents…</td></tr>
+                <tr><td colSpan="8" className="table-message"><LoaderCircle size={16} className="spin" /> Loading FirewallRule documents…</td></tr>
               )}
               {!loadingRules && rulesError && (
-                <tr><td colSpan="6" className="table-message">FirewallRule documents are unavailable until the Atlas connection recovers.</td></tr>
+                <tr><td colSpan="8" className="table-message">FirewallRule documents are unavailable until the Atlas connection recovers.</td></tr>
               )}
               {!loadingRules && !rulesError && rules.length === 0 && (
-                <tr><td colSpan="6" className="table-message">No firewall rules found.</td></tr>
+                <tr><td colSpan="8" className="table-message">No firewall rules found.</td></tr>
               )}
               {rules.map((rule) => (
                 <tr key={rule._id}>
-                  <td><div className="rule-name-cell"><span className={`rule-status-dot ${rule.isActive ? 'active' : ''}`} /><strong>{rule.name}</strong></div><small>{rule.description || 'No description'}</small></td>
+                  <td>
+                    <div className="rule-name-cell"><span className={`rule-status-dot ${rule.isActive ? 'active' : ''}`} /><strong>{rule.name}</strong></div>
+                    <small>{rule.description || 'No description'}</small>
+                    {rule.rollbackReason && (
+                      <span className="rollback-reason" role="status">
+                        <ShieldAlert size={11} /> {rule.rollbackReason}
+                      </span>
+                    )}
+                  </td>
                   <td><code className="pattern-chip" title={rule.pattern}>{rule.pattern}</code></td>
                   <td><span className="target-chip">{rule.targetField || 'url'}</span></td>
                   <td><span className={`table-complexity ${rule.isVulnerable ? 'vulnerable' : 'linear'}`}>{rule.complexityClass?.startsWith('O(2^n)') ? 'O(2^n)' : 'O(n)'}</span></td>
                   <td><span className={`active-status ${rule.isActive ? 'is-active' : ''}`}>{rule.isActive ? 'ACTIVE' : 'STANDBY'}</span></td>
+                  <td>
+                    <span className={`rollout-badge ${Number(rule.rolloutPercent ?? 100) < 100 ? 'rollout-canary' : 'rollout-global'}`}>
+                      {Number(rule.rolloutPercent ?? 100)}% {Number(rule.rolloutPercent ?? 100) < 100 ? 'CANARY' : 'GLOBAL'}
+                    </span>
+                  </td>
+                  <td className="rollout-actions">
+                    <button
+                      type="button"
+                      className="canary-deploy-button"
+                      onClick={() => deployWithRollout(rule, 1)}
+                      disabled={Boolean(rolloutUpdating)}
+                    >
+                      {rolloutUpdating === `${rule._id}-1` ? <LoaderCircle size={12} className="spin" /> : null}
+                      1% Canary (Auto-Rollback)
+                    </button>
+                    <button
+                      type="button"
+                      className="global-deploy-button"
+                      onClick={() => deployWithRollout(rule, 100)}
+                      disabled={Boolean(rolloutUpdating)}
+                    >
+                      {rolloutUpdating === `${rule._id}-100` ? <LoaderCircle size={12} className="spin" /> : null}
+                      100% Global Push
+                    </button>
+                  </td>
                   <td className="activate-cell">
                     {!rule.isActive && (
                       <button type="button" onClick={() => setActiveRule(rule)} disabled={activating === rule._id}>

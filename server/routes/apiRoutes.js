@@ -11,6 +11,7 @@ router.patch('/api/tenants/:id/fail-mode', controller.updateFailMode)
 router.get('/api/rules', controller.getRules)
 router.post('/api/rules', controller.createRule)
 router.patch('/api/rules/:id/activate', controller.activateRule)
+router.patch('/api/rules/:id/canary', controller.updateRuleCanary)
 router.post('/api/audit-regex', controller.auditRegexRoute)
 router.get('/api/telemetry', controller.getTelemetry)
 

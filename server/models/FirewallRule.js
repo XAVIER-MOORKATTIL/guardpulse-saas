@@ -15,6 +15,10 @@ const firewallRuleSchema = new mongoose.Schema({
   isVulnerable: Boolean,
   isActive: Boolean,
   description: String,
+  rolloutPercent: { type: Number, min: 0, max: 100, default: 100 },
+  autoRollbackOnSpike: { type: Boolean, default: true },
+  rollbackTriggered: { type: Boolean, default: false },
+  rollbackReason: { type: String, default: '' },
   createdAt: { type: Date, default: Date.now },
 })
 

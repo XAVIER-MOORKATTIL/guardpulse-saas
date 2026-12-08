@@ -8,7 +8,7 @@ const gatekeeperLogSchema = new mongoose.Schema({
   peakCpuPercent: Number,
   decision: {
     type: String,
-    enum: ['ALLOW', 'BLOCK_403', 'TIMEOUT_504', 'FAIL_OPEN_BYPASS'],
+    enum: ['ALLOW', 'BLOCK_403', 'TIMEOUT_504', 'FAIL_OPEN_BYPASS', 'CANARY_BYPASS'],
   },
   createdAt: { type: Date, default: Date.now },
 })
